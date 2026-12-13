@@ -42,9 +42,28 @@
     if (!document.body || document.getElementById(ID)) return;
     const host = document.createElement('aside');
     host.id = ID;
-    host.style.cssText = 'position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:1000;max-width:calc(100vw - 24px);';
+    const mobile = window.matchMedia('(max-width: 767px), (pointer: coarse) and (max-width: 1024px)');
+    const desktopStyle = 'position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:1000;max-width:calc(100vw - 24px);';
+    const mobileStyle = 'position:static;display:block;margin-inline-start:auto;flex:0 1 auto;min-width:0;max-width:100%;';
+    function place() {
+      if (mobile.matches) {
+        const composer = document.querySelector('[data-element-id="chat-space-end-part"]');
+        const row = composer?.previousElementSibling;
+        // Use the real selector row, never overlay native controls.
+        if (!row?.querySelector('[data-element-id="model-picker-menu-button"]') || !row.getClientRects().length) {
+          host.style.display = 'none';
+          if (!host.isConnected) document.body.appendChild(host);
+          return;
+        }
+        if (host.style.position !== 'static' || host.style.display === 'none') host.style.cssText = mobileStyle;
+        if (host.parentElement !== row) row.appendChild(host);
+      } else {
+        if (host.style.position !== 'fixed' || host.style.display === 'none') host.style.cssText = desktopStyle;
+        if (host.parentElement !== document.body) document.body.appendChild(host);
+      }
+    }
     const root = host.attachShadow({mode:'open'});
-    root.innerHTML = '<style>:host{font:12px system-ui;color:#e7edf5}details{background:#192330;border:1px solid #526172;border-radius:10px;box-shadow:0 3px 12px #0004;max-width:min(310px,calc(100vw - 24px));}summary{cursor:pointer;padding:8px 11px;font-weight:650;white-space:normal}section{padding:0 11px 10px;line-height:1.5}table{border-collapse:collapse;width:100%;text-align:right}th,td{padding:3px 5px;border-bottom:1px solid #435061}th:first-child,td:first-child{text-align:left}a{color:#9bd0ff}small{display:block;color:#c3cbd5;margin-top:6px}</style><details><summary></summary><section><div id="next"></div><table><thead><tr><th>USD / 1M</th><th>Flash</th><th>Pro</th></tr></thead><tbody><tr><td>Cached input</td><td></td><td></td></tr><tr><td>Uncached input</td><td></td><td></td></tr><tr><td>Output</td><td></td><td></td></tr></tbody></table><small id="note"></small><small>Rates verified Dec 13, 2026. Estimates only; direct DeepSeek API, not search/fetch. <a href="https://api-docs.deepseek.com/quick_start/pricing/" target="_blank" rel="noopener noreferrer">Official rates</a></small></section></details>';
+    root.innerHTML = '<style>:host{font:12px system-ui;color:#e7edf5}details{background:#192330;border:1px solid #526172;border-radius:10px;box-shadow:0 3px 12px #0004;max-width:min(310px,calc(100vw - 24px));}summary{cursor:pointer;padding:8px 11px;font-weight:650;white-space:normal}section{padding:0 11px 10px;line-height:1.5}table{border-collapse:collapse;width:100%;text-align:right}th,td{padding:3px 5px;border-bottom:1px solid #435061}th:first-child,td:first-child{text-align:left}a{color:#9bd0ff}small{display:block;color:#c3cbd5;margin-top:6px}@media(max-width:767px),(pointer:coarse) and (max-width:1024px){details{max-width:100%;}summary{font-size:11px;padding:5px 7px;overflow-wrap:anywhere}section{max-width:100%;overflow:auto}} </style><details><summary></summary><section><div id="next"></div><table><thead><tr><th>USD / 1M</th><th>Flash</th><th>Pro</th></tr></thead><tbody><tr><td>Cached input</td><td></td><td></td></tr><tr><td>Uncached input</td><td></td><td></td></tr><tr><td>Output</td><td></td><td></td></tr></tbody></table><small id="note"></small><small>Rates verified Dec 13, 2026. Estimates only; direct DeepSeek API, not search/fetch. <a href="https://api-docs.deepseek.com/quick_start/pricing/" target="_blank" rel="noopener noreferrer">Official rates</a></small></section></details>';
     const summary = root.querySelector('summary');
     const next = root.querySelector('#next');
     const note = root.querySelector('#note');
@@ -53,7 +72,7 @@
       const now = Date.now(), s = state(now), change = nextChange(now);
       const mins = change === null ? null : Math.max(0,Math.ceil((change-now)/60000));
       const countdown = mins === null ? 'unknown' : mins >= 60 ? Math.floor(mins/60)+'h '+mins%60+'m' : mins+'m';
-      summary.textContent = 'DeepSeek · '+(s.peak?'PEAK':'OFF-PEAK −50%')+(s.known?'':' (estimate)')+' · '+countdown;
+      summary.textContent = (mobile.matches?'':'DeepSeek · ')+(s.peak?'PEAK':'OFF-PEAK −50%')+(s.known?'':' (estimate)')+' · '+countdown;
       summary.style.color = s.peak ? '#ffaaa4' : '#8ce8b0';
       next.textContent = change === null ? 'Next change unknown' : 'Next '+(s.peak?'off-peak':'peak')+': '+format.format(change);
       const flash=price('Flash',s.peak), pro=price('Pro',s.peak);
@@ -61,8 +80,12 @@
       note.textContent = !s.known ? 'Holiday calendar expired or unavailable. Verify official pricing.' : s.holiday ? 'Chinese public holiday.' : !s.peak && mins !== null && mins <= 15 ? 'Peak pricing starts within 15 minutes.' : 'Both models shown; no chat/model data read.';
     }
     refresh();
-    document.body.appendChild(host);
-    const timer = setInterval(()=>{if (!host.isConnected) clearInterval(timer); else refresh();},1000);
+    place();
+    const timer = setInterval(()=>{
+      if (!host.isConnected && !mobile.matches) {clearInterval(timer);return;}
+      if (document.getElementById(ID) && document.getElementById(ID) !== host) {clearInterval(timer);return;}
+      place();refresh();
+    },1000);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',mount,{once:true});
   else mount();
